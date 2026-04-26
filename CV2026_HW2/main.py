@@ -14,8 +14,10 @@ def parse_args():
                         help='dataset to run on (default: statue)')
     parser.add_argument('--output-dir', default='output',
                         help='where to save epipolar plots etc. (default: output)')
-    parser.add_argument('--keypoint-type', choices=['ORB', 'SIFT', 'SURF', 'BRISK'], default='SIFT',
+    parser.add_argument('--keypoint-type', choices=['ORB', 'SIFT', 'SURF', 'BRISK', 'XFEAT'], default='SIFT',
                         help='keypoint type (default: SIFT)')
+    parser.add_argument('--no-ba', action='store_true',
+                        help='skip bundle adjustment')
     return parser.parse_args()
 
 
@@ -52,13 +54,12 @@ def main():
 
     # 2. feature extraction and matching
     extractor = KeypointExtractor(args.keypoint_type)
-    kp1, desc1 = extractor.extract_keypoints(img1)
-    kp2, desc2 = extractor.extract_keypoints(img2)
-    print(f"extracted keypoints: kp1={len(kp1)}, kp2={len(kp2)}")
-    
-    matches = extractor.match_keypoints(desc1, desc2)
-    pts1, pts2 = extractor.get_aligned_points(kp1, kp2, matches)
-    print(f"matched points: {len(matches)}")
+    pts1, pts2, kp_stats = extractor.detect_and_match(img1, img2)
+    print(f"[{args.keypoint_type}] keypoints: {kp_stats['n_kp1']} / {kp_stats['n_kp2']}")
+    print(f"[{args.keypoint_type}] matches:   {kp_stats['n_matches']}")
+    print(f"[{args.keypoint_type}] time:      extract {kp_stats['t_extract_s']:.3f}s  "
+          f"match {kp_stats['t_match_s']:.3f}s  "
+          f"total {kp_stats['t_extract_s'] + kp_stats['t_match_s']:.3f}s")
 
     # 2.1 extract color information for visualization
     colors = []
@@ -87,9 +88,12 @@ def main():
     colors = colors[inl]
 
     # 4.1 bundle adjustment: refine R, t, and 3D points
-    print("running bundle adjustment...")
-    points_3d, R, t = geometry.bundle_adjustment(points_3d, inlier_pts1, inlier_pts2, R, t)
-    print("bundle adjustment done")
+    if not args.no_ba:
+        print("running bundle adjustment...")
+        points_3d, R, t = geometry.bundle_adjustment(points_3d, inlier_pts1, inlier_pts2, R, t)
+        print("bundle adjustment done")
+    else:
+        print("bundle adjustment skipped")
 
     # 4.2 validation
     f_err = geometry.check_F(F, pts1[inl], pts2[inl])

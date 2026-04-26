@@ -4,3 +4,6 @@ __pycache__/
 **/data/
 **/output/
 **/__pycache__/
+multi_task_template_2.sbatch
+multi_task_template_2.sh
+*.mat

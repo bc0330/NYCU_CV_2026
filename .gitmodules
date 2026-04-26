@@ -1,0 +1,3 @@
+[submodule "CV2026_HW2/CV2026_HW2/accelerated_features"]
+	path = CV2026_HW2/CV2026_HW2/accelerated_features
+	url = https://github.com/verlab/accelerated_features.git
