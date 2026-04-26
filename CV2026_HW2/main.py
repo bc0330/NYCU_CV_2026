@@ -1,9 +1,13 @@
+import os
 import cv2
 import numpy as np
 import scipy.io as sio
 from extract_keypoints import KeypointExtractor
 from geometry import SfMGeometry
 from visualizer import Visualizer
+
+OUTPUT_DIR = 'output'
+os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # select data input file
 # given data : Mensona, Statue
@@ -59,10 +63,16 @@ def main():
         colors.append(color)
     colors = np.array(colors)
     
-    # 3. estimate camera pose
+    # 3. estimate camera pose (F via normalized 8-pt + RANSAC, then E -> 4 candidates -> cheirality)
     geometry = SfMGeometry(K1, K2)
     R, t, mask, F = geometry.estimate_pose(pts1, pts2)
     print(f"after RANSAC points: {np.sum(mask)}")
+
+    # 3.1 epipolar line visualization (spec step 3)
+    inl = mask.ravel() > 0
+    Visualizer.draw_epipolar_lines(
+        img1, img2, pts1[inl], pts2[inl], F,
+        num_lines=30, save_path=os.path.join(OUTPUT_DIR, f'epipolar_{MODE}.png'))
 
     # 4. triangulate points
     points_3d = geometry.triangulate_points(pts1, pts2, R, t, mask)
