@@ -1,5 +1,7 @@
 import cv2
 import numpy as np
+from scipy.optimize import least_squares
+from scipy.sparse import lil_matrix
 
 
 class SfMGeometry:
@@ -75,11 +77,11 @@ class SfMGeometry:
         return F, best_inliers
 
     # ------------------------------------------------------------------
-    # Step 4: 4 candidate (R, t) from E (per spec hint)
+    # Step 4: 4 candidate (R, t) from E
     # ------------------------------------------------------------------
     @staticmethod
     def decompose_E(E):
-        # enforce two equal singular values and a zero third (spec hint)
+        # enforce two equal singular values and a zero third
         U, S, Vt = np.linalg.svd(E)
         m = (S[0] + S[1]) / 2
         E = U @ np.diag([m, m, 0]) @ Vt
@@ -117,7 +119,7 @@ class SfMGeometry:
         E = self.K2.T @ F @ self.K1
 
         # Step 4 + 5: decompose E into 4 candidates, pick the one with the
-        # most points triangulated in front of *both* cameras.
+        # most points triangulated in front of both cameras.
         in1 = pts1[inliers]
         in2 = pts2[inliers]
         candidates = self.decompose_E(E)
@@ -134,7 +136,88 @@ class SfMGeometry:
         return R, t, mask, F
 
     # ------------------------------------------------------------------
-    # Step 6: triangulation (unchanged)
+    # Validation
+    # ------------------------------------------------------------------
+    def reprojection_error(self, points_3d, pts1, pts2, R, t):
+        """Mean reprojection error in pixels across both views."""
+        P1 = self.K1 @ np.hstack([np.eye(3), np.zeros((3, 1))])
+        P2 = self.K2 @ np.hstack([R, t])
+
+        def project(P, X):
+            X_h = np.hstack([X, np.ones((len(X), 1))]).T  # 4xN
+            x_h = P @ X_h                                 # 3xN
+            x = (x_h[:2] / x_h[2]).T                      # Nx2
+            return x
+
+        proj1 = project(P1, points_3d)
+        proj2 = project(P2, points_3d)
+        err1 = np.linalg.norm(proj1 - pts1, axis=1)
+        err2 = np.linalg.norm(proj2 - pts2, axis=1)
+        return err1, err2
+
+    def check_F(self, F, pts1, pts2):
+        """Algebraic error x'ᵀ F x for inlier matches — should be near 0."""
+        N = len(pts1)
+        p1h = np.hstack([pts1, np.ones((N, 1))])
+        p2h = np.hstack([pts2, np.ones((N, 1))])
+        errors = np.abs(np.sum(p2h * (F @ p1h.T).T, axis=1))
+        return errors
+
+    # ------------------------------------------------------------------
+    # Bundle adjustment
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _project(K, R, t, pts3d):
+        """Project Nx3 points through K[R|t], return Nx2 pixel coords."""
+        pts_c = (R @ pts3d.T + t).T        # Nx3 in camera frame
+        pts_h = (K @ pts_c.T).T            # Nx3 homogeneous image coords
+        return pts_h[:, :2] / pts_h[:, 2:3]
+
+    def _ba_residuals(self, params, pts1, pts2, n):
+        R, _ = cv2.Rodrigues(params[:3])
+        t    = params[3:6].reshape(3, 1)
+        pts3d = params[6:].reshape(n, 3)
+        r1 = self._project(self.K1, np.eye(3), np.zeros((3, 1)), pts3d) - pts1
+        r2 = self._project(self.K2, R, t, pts3d) - pts2
+        # sequential layout: all cam1 residuals then all cam2 residuals,
+        # so it matches the sparsity structure (rows 0..2N-1 = cam1, 2N..4N-1 = cam2)
+        return np.concatenate([r1.ravel(), r2.ravel()])
+
+    @staticmethod
+    def _ba_sparsity(n):
+        # rows = 4N residuals (2 per camera per point)
+        # cols = 6 + 3N params (6 camera-2 pose + 3N point coords)
+        rows, cols = 4 * n, 6 + 3 * n
+        J = lil_matrix((rows, cols), dtype=np.int8)
+        for i in range(n):
+            # cam1 residuals (rows 2i, 2i+1) depend only on point i (cols 6+3i .. 6+3i+2)
+            J[2 * i:2 * i + 2,     6 + 3 * i:6 + 3 * i + 3] = 1
+            # cam2 residuals (rows 2N+2i, 2N+2i+1) depend on pose (cols 0..5) + point i
+            J[2 * n + 2 * i:2 * n + 2 * i + 2, :6]                    = 1
+            J[2 * n + 2 * i:2 * n + 2 * i + 2, 6 + 3 * i:6 + 3 * i + 3] = 1
+        return J
+
+    def bundle_adjustment(self, points_3d, pts1, pts2, R, t):
+        """Refine R, t, and 3D point positions to minimise reprojection error."""
+        n = len(points_3d)
+        rvec, _ = cv2.Rodrigues(R)
+        x0 = np.hstack([rvec.ravel(), t.ravel(), points_3d.ravel()])
+
+        result = least_squares(
+            self._ba_residuals, x0,
+            jac_sparsity=self._ba_sparsity(n),
+            args=(pts1, pts2, n),
+            method='trf', loss='linear',  # L2; outliers already removed by RANSAC
+            max_nfev=500, verbose=0,
+        )
+
+        R_opt, _ = cv2.Rodrigues(result.x[:3])
+        t_opt    = result.x[3:6].reshape(3, 1)
+        pts_opt  = result.x[6:].reshape(n, 3)
+        return pts_opt, R_opt, t_opt
+
+    # ------------------------------------------------------------------
+    # Step 6: triangulation 
     # ------------------------------------------------------------------
     def triangulate_points(self, pts1, pts2, R, t, mask):
         pts1_inliers = pts1[mask.ravel() == 1]
