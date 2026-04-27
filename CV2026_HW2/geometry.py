@@ -198,7 +198,7 @@ class SfMGeometry:
         return J
 
     def bundle_adjustment(self, points_3d, pts1, pts2, R, t):
-        """Refine R, t, and 3D point positions to minimise reprojection error."""
+        """Refine R, t, and 3D point positions to minimize reprojection error."""
         n = len(points_3d)
         rvec, _ = cv2.Rodrigues(R)
         x0 = np.hstack([rvec.ravel(), t.ravel(), points_3d.ravel()])
@@ -207,7 +207,7 @@ class SfMGeometry:
             self._ba_residuals, x0,
             jac_sparsity=self._ba_sparsity(n),
             args=(pts1, pts2, n),
-            method='trf', loss='linear',  # L2; outliers already removed by RANSAC
+            method='trf', loss='linear',  
             max_nfev=500, verbose=0,
         )
 
