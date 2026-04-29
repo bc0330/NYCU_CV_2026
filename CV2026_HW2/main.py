@@ -10,7 +10,7 @@ from visualizer import Visualizer
 
 def parse_args():
     parser = argparse.ArgumentParser(description='SfM pipeline (HW2)')
-    parser.add_argument('--mode', choices=['statue', 'mesona'], default='statue',
+    parser.add_argument('--mode', choices=['statue', 'mesona', 'choco', 'milktea'], default='statue',
                         help='dataset to run on (default: statue)')
     parser.add_argument('--output-dir', default='output',
                         help='where to save epipolar plots etc. (default: output)')
@@ -49,6 +49,22 @@ def main():
         img1 = cv2.imread('data/Mesona1.JPG')
         img2 = cv2.imread('data/Mesona2.JPG')
         tex_name = 'data/Mesona1.JPG'
+    elif MODE == "choco":
+        K1 = np.array([[4.32963581e+03, 0 ,2.13196307e+03],
+                        [0, 4.31994272e+03 ,2.90475106e+03],
+                        [0,0 ,1]])
+        K2 = K1.copy()
+        img1 = cv2.imread('data/001.png')
+        img2 = cv2.imread('data/002.png')
+        tex_name = 'data/001.png'
+    elif MODE == "milktea":
+        K1 = np.array([[4.32963581e+03, 0 ,2.13196307e+03],
+                        [0, 4.31994272e+03 ,2.90475106e+03],
+                        [0,0 ,1]])
+        K2 = K1.copy()
+        img1 = cv2.imread('data/003.png')
+        img2 = cv2.imread('data/004.png')
+        tex_name = 'data/003.png'
     else:
         raise ValueError(f"unknown mode: {MODE}")
 
@@ -124,7 +140,7 @@ def main():
 
     # 7. dump for MATLAB step-7 obj_main. 
     M_tex = K1 @ np.hstack([np.eye(3), np.zeros((3, 1))])
-    sio.savemat('sfm_data.mat', {'P': points_3d,
+    sio.savemat(f'{OUTPUT_DIR}/{MODE}_sfm_data.mat', {'P': points_3d,
                                  'p_img2': inlier_pts1,
                                  'M': M_tex,
                                  'tex_name': tex_name,
