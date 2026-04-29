@@ -1,4 +1,4 @@
-load('sfm_data.mat');
+load('output/mesona_sfm_data.mat');
 
 output_dir = 'output';
 if ~exist(output_dir, 'dir')
